@@ -297,13 +297,15 @@ public class DurationFormatUtils {
         end.setTime(new Date(endMillis));
 
         // initial estimates
-        int milliseconds = end.get(Calendar.MILLISECOND) - start.get(Calendar.MILLISECOND);
-        int seconds = end.get(Calendar.SECOND) - start.get(Calendar.SECOND);
-        int minutes = end.get(Calendar.MINUTE) - start.get(Calendar.MINUTE);
-        int hours = end.get(Calendar.HOUR_OF_DAY) - start.get(Calendar.HOUR_OF_DAY);
-        int days = end.get(Calendar.DAY_OF_MONTH) - start.get(Calendar.DAY_OF_MONTH);
-        int months = end.get(Calendar.MONTH) - start.get(Calendar.MONTH);
-        int years = end.get(Calendar.YEAR) - start.get(Calendar.YEAR);
+        long milliseconds = end.get(Calendar.MILLISECOND) - start.get(Calendar.MILLISECOND);
+        long seconds = end.get(Calendar.SECOND) - start.get(Calendar.SECOND);
+        long minutes = end.get(Calendar.MINUTE) - start.get(Calendar.MINUTE);
+        long hours = end.get(Calendar.HOUR_OF_DAY) - start.get(Calendar.HOUR_OF_DAY);
+        final boolean calendarUnits = Token.containsTokenWithValue(tokens, y) || Token.containsTokenWithValue(tokens, M);
+        // Without years or months, count local dates directly instead of visiting every intervening year and month.
+        long days = calendarUnits ? end.get(Calendar.DAY_OF_MONTH) - start.get(Calendar.DAY_OF_MONTH) : localEpochDay(end) - localEpochDay(start);
+        long months = end.get(Calendar.MONTH) - start.get(Calendar.MONTH);
+        long years = end.get(Calendar.YEAR) - start.get(Calendar.YEAR);
 
         // each initial estimate is adjusted in case it is under 0
         while (milliseconds < 0) {
@@ -323,7 +325,11 @@ public class DurationFormatUtils {
             days -= 1;
         }
 
-        if (Token.containsTokenWithValue(tokens, M)) {
+        if (!calendarUnits) {
+            // days already holds the full local date difference
+            months = 0;
+            years = 0;
+        } else if (Token.containsTokenWithValue(tokens, M)) {
             while (days < 0) {
                 days += start.getActualMaximum(Calendar.DAY_OF_MONTH);
                 months -= 1;
@@ -565,6 +571,19 @@ public class DurationFormatUtils {
             throw new IllegalArgumentException("Unmatched quote in format: " + format);
         }
         return list.toArray(new Token[0]);
+    }
+
+    /**
+     * Computes the local epoch day without overflowing at either end of the millisecond range.
+     *
+     * @param calendar the calendar to convert.
+     * @return the local epoch day.
+     */
+    private static long localEpochDay(final Calendar calendar) {
+        final long millis = calendar.getTimeInMillis();
+        final long offset = (long) calendar.get(Calendar.ZONE_OFFSET) + calendar.get(Calendar.DST_OFFSET);
+        return Math.floorDiv(millis, DateUtils.MILLIS_PER_DAY)
+                + Math.floorDiv(Math.floorMod(millis, DateUtils.MILLIS_PER_DAY) + offset, DateUtils.MILLIS_PER_DAY);
     }
 
     //-----------------------------------------------------------------------

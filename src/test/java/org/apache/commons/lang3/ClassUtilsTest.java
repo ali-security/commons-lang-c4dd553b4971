@@ -98,9 +98,12 @@ public class ClassUtilsTest  {
     }
 
     private void assertGetClassThrowsException(final String className, final Class<? extends Exception> exceptionType) {
-        assertThrows(exceptionType,
+        final Exception exception = assertThrows(exceptionType,
                 () -> ClassUtils.getClass(className),
                 "ClassUtils.getClass() should fail with an exception of type " + exceptionType.getName() + " when given class name \"" + className + "\"." );
+        if (className != null) {
+            assertEquals(className, exception.getMessage());
+        }
     }
 
     private void assertGetClassThrowsNullPointerException( final String className ) {
@@ -1190,6 +1193,7 @@ public class ClassUtilsTest  {
         assertGetClassThrowsClassNotFound( "bool" );
         assertGetClassThrowsClassNotFound( "bool[]" );
         assertGetClassThrowsClassNotFound( "integer[]" );
+        assertGetClassThrowsClassNotFound( "org.apache.commons.lang3.ClassUtilsTest.AClassThatCannotBeFound" );
     }
 
     @Test

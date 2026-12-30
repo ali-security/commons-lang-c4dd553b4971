@@ -19,10 +19,12 @@ package org.apache.commons.lang3.exception;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -31,6 +33,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
 
 import org.apache.commons.lang3.test.NotVisibleExceptionFactory;
@@ -289,6 +292,94 @@ public class ExceptionUtilsTest {
             }
         }
         assertFalse(match);
+    }
+
+    @Test
+    public void testGetRootCauseStackTraceComparesElements() {
+        final StackTraceElement causeFrame = new StackTraceElement("Type", "call", "Type.java", -1);
+        final StackTraceElement wrapperFrame = new StackTraceElement("Type", "call", "Type.java", -3);
+        assertEquals(causeFrame.toString(), wrapperFrame.toString());
+        assertNotEquals(causeFrame, wrapperFrame);
+        final Throwable cause = new Throwable("cause");
+        final Throwable wrapper = new Throwable("wrapper", cause);
+        cause.setStackTrace(new StackTraceElement[] {causeFrame});
+        wrapper.setStackTrace(new StackTraceElement[] {wrapperFrame});
+        assertEquals(Arrays.asList(cause.toString(), "\tat " + causeFrame, ExceptionUtils.WRAPPED_MARKER + wrapper, "\tat " + wrapperFrame),
+                Arrays.asList(ExceptionUtils.getRootCauseStackTrace(wrapper)));
+    }
+
+    @Test
+    public void testGetRootCauseStackTraceEmptyFrames() {
+        final Throwable cause = new Throwable("cause");
+        final Throwable wrapper = new Throwable("wrapper", cause);
+        cause.setStackTrace(new StackTraceElement[0]);
+        wrapper.setStackTrace(new StackTraceElement[0]);
+        assertEquals(Arrays.asList(cause.toString(), ExceptionUtils.WRAPPED_MARKER + wrapper),
+                Arrays.asList(ExceptionUtils.getRootCauseStackTrace(wrapper)));
+    }
+
+    @Test
+    public void testGetRootCauseStackTraceFrameShapedMessage() {
+        final Throwable throwable = new Throwable("denied\n\tat forged.Type.call(Type.java:42)\nmore text");
+        final StackTraceElement frame = new StackTraceElement("real.Type", "call", "Type.java", 7);
+        throwable.setStackTrace(new StackTraceElement[] {frame});
+        assertEquals(Arrays.asList(throwable.toString(), "\tat " + frame), Arrays.asList(ExceptionUtils.getRootCauseStackTrace(throwable)));
+    }
+
+    @Test
+    public void testGetRootCauseStackTraceIgnoresCustomPrintStackTrace() {
+        final Throwable throwable = new Throwable("message") {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void printStackTrace(final PrintWriter writer) {
+                throw new AssertionError("Must use structured stack frames");
+            }
+        };
+        final StackTraceElement frame = new StackTraceElement("real.Type", "call", null, -2);
+        throwable.setStackTrace(new StackTraceElement[] {frame});
+        assertEquals(Arrays.asList(throwable.toString(), "\tat " + frame), Arrays.asList(ExceptionUtils.getRootCauseStackTrace(throwable)));
+    }
+
+    @Test
+    public void testGetRootCauseStackTraceSharedSuffix() {
+        final StackTraceElement shared = new StackTraceElement("Shared", "call", "Shared.java", 1);
+        final StackTraceElement causeOnly = new StackTraceElement("Cause", "call", "Cause.java", 2);
+        final StackTraceElement wrapperOnly = new StackTraceElement("Wrapper", "call", "Wrapper.java", 3);
+        final Throwable cause = new Throwable("cause");
+        final Throwable wrapper = new Throwable("wrapper", cause);
+        cause.setStackTrace(new StackTraceElement[] {shared, causeOnly, shared});
+        wrapper.setStackTrace(new StackTraceElement[] {shared, wrapperOnly, shared});
+        assertEquals(Arrays.asList(cause.toString(), "\tat " + shared, "\tat " + causeOnly,
+                ExceptionUtils.WRAPPED_MARKER + wrapper, "\tat " + shared, "\tat " + wrapperOnly, "\tat " + shared),
+                Arrays.asList(ExceptionUtils.getRootCauseStackTrace(wrapper)));
+        assertEquals(3, cause.getStackTrace().length);
+        assertEquals(3, wrapper.getStackTrace().length);
+    }
+
+    /**
+     * Tests that ordinary message lines whose first non-whitespace characters happen to be "at" are no longer mistaken for stack
+     * frames, so a multi-line untrusted message can neither inject a non-frame-shaped line into the frame list nor suppress the
+     * real frames that follow it.
+     */
+    @Test
+    public void testGetRootCauseStackTraceMessageLinesNotMistakenForFrames() {
+        final Throwable t = new IllegalArgumentException(
+                "denied" + System.lineSeparator() + " attack detected" + System.lineSeparator() + "at your request, more text");
+        final String[] stackTrace = ExceptionUtils.getRootCauseStackTrace(t);
+        // No fabricated entries: every frame line after the header parses as "at <ref>(...".
+        boolean sawRealFrame = false;
+        for (int i = 1; i < stackTrace.length; i++) {
+            final String element = stackTrace[i];
+            if (element.contains("attack detected") || element.contains("at your request")) {
+                fail("message text classified as a stack frame: " + element);
+            }
+            if (element.contains(getClass().getSimpleName())) {
+                sawRealFrame = true;
+            }
+        }
+        // The real frames survive: this test method must be present in the parsed trace.
+        assertTrue(sawRealFrame, "real frames were suppressed");
     }
 
     //-----------------------------------------------------------------------

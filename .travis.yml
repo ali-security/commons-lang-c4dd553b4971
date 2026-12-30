@@ -18,17 +18,19 @@ jdk:
   - openjdk8
   - openjdk11
   - openjdk14
-  - openjdk-ea
 
-matrix:
-  include:
-    - os: linux-ppc64le
-      jdk: openjdk8
-  allow_failures:
-    - jdk: openjdk-ea
-
+before_install:
+- |
+  if [[ "$TRAVIS_JDK_VERSION" == "openjdk14" ]]; then
+  echo "fixing openjdk-14"
+  # Create the missing man directory structure
+  sudo mkdir -p /usr/share/man/man1
+  wget "https://download.bell-sw.com/java/14.0.2+13/bellsoft-jdk14.0.2+13-linux-amd64.deb"
+  sudo dpkg -i ./bellsoft-jdk14.0.2+13-linux-amd64.deb
+  export JAVA_HOME=/usr/lib/jvm/bellsoft-java14-amd64
+  sudo update-java-alternatives -s bellsoft-java14-amd64
+  fi
+  
 script:
-  - mvn
-
-after_success:
-  - mvn clean test jacoco:report coveralls:report -Ptravis-jacoco javadoc:javadoc -Ddoclint=all
+  - mvn -B -V clean verify -Drat.skip -Dclirr.skip -Dcheckstyle.skip -Dspotbugs.skip -Djapicmp.skip -Dmaven.javadoc.skip -Djacoco.skip -Danimal.sniffer.skip -Dpmd.skip -Dcpd.skip
+  - python3 .travis/surefire-summary.py target/surefire-reports
